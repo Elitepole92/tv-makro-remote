@@ -28,6 +28,10 @@
 // tief (Display aus, Prozessor aus). Taste A oder B weckt ihn - der erste Druck
 // weckt nur, er steht dann wieder beim zuletzt benutzten Makro.
 //
+// Mit dem Stick-Launcher (github.com/Elitepole92/stick-launcher): Einstellungen ->
+// "Apps" fuehrt zurueck in den Launcher, der auch die Updates macht. Notfall: beim
+// Einschalten B gedrueckt halten. Ohne Launcher laeuft die App wie bisher allein.
+//
 // Updates ohne Laptop (holt sich der Stick selbst von GitHub):
 //   1. Einmalig: am Stick B lang -> "WLAN / Browser" -> am iPhone ins WLAN "TV-Remote-xxxx"
 //      -> im Browser 192.168.4.1 -> unten bei "Updates" den iPhone-Hotspot eintragen.
@@ -871,6 +875,46 @@ bool begin() {
 }  // namespace store
 
 // ===========================================================================
+// Stick-Launcher: gibt es ihn auf diesem Stick, fuehrt "Apps" dorthin zurueck
+// ===========================================================================
+namespace launcher {
+
+// Launcher installiert? (fester "factory"-Bereich + Kennung, die der Launcher setzt)
+bool installed() {
+  if (!esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr)) return false;
+  Preferences p;
+  if (!p.begin("launcher", true)) return false;
+  bool ok = p.getUChar("inst", 0) == 1;
+  p.end();
+  return ok;
+}
+
+// Zum Launcher wechseln (Neustart). false = kein Launcher da
+bool start() {
+  const esp_partition_t *f = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr);
+  if (!f || esp_ota_set_boot_partition(f) != ESP_OK) return false;
+  delay(100);
+  esp_restart();
+  return true;
+}
+
+// Notfall: B beim Einschalten 1,5 s gedrueckt halten -> Launcher
+void checkBootKey() {
+  if (esp_reset_reason() == ESP_RST_DEEPSLEEP || !installed()) return;
+  M5.update();
+  if (!M5.BtnB.isPressed()) return;
+  uint32_t t0 = millis();
+  while (millis() - t0 < 1500) {
+    delay(20);
+    M5.update();
+    if (!M5.BtnB.isPressed()) return;
+  }
+  start();
+}
+
+}  // namespace launcher
+
+// ===========================================================================
 // Bedienung: Display, Tasten, Aufnahme, Wiedergabe
 // ===========================================================================
 namespace app {
@@ -913,6 +957,7 @@ bool waitRelease = false;  // nach dem Aufwachen: weckende Taste ignorieren, bis
 Screen menuBack = Screen::Tvs;  // von hier wurden die Einstellungen geoeffnet
 bool confirmPower = false;      // Bestaetigung fuer "Ausschalten" statt "Entfernen"
 uint32_t irTestStart = 0;
+bool launcherMode = false;  // Stick-Launcher installiert: Updates macht der Launcher
 String pinResult;  // Ergebnis der letzten Pin-Messung
 size_t menuBackCursor = 0;
 
@@ -1235,7 +1280,8 @@ String itemText(size_t i) {
     }
     case Screen::Menu: {
       if (i == 0) return web::isRunning() ? "WLAN ist an" : "WLAN / Browser";
-      const char *o[] = {"", "Update", "IR-Test", "Schliessen"};
+      if (i == 1) return launcherMode ? "Apps (Launcher)" : "Update";
+      const char *o[] = {"", "", "IR-Test", "Schliessen"};
       return o[i];
     }
     default: return "";
@@ -1392,7 +1438,16 @@ void activate(size_t i) {
         web::start();
         screen = Screen::Wifi;
       } else if (i == 1) {
-        doUpdate();
+        if (launcherMode) {
+          if (selDirty) {
+            selDirty = false;
+            store::save();
+          }
+          logbuf::add("Wechsel zum Launcher");
+          if (!launcher::start()) flash("Launcher nicht gefunden");
+        } else {
+          doUpdate();
+        }
       } else if (i == 2) {
         pinResult = "";
         ir::startReceive();
@@ -1812,6 +1867,8 @@ void begin() {
   storeOk = store::begin();
   store::wifiOn = false;  // Stick-WLAN startet nie von selbst (Strom)
   irOk = ir::begin();
+  launcherMode = launcher::installed();
+  if (launcherMode) logbuf::add("Launcher vorhanden");
   if (!storeOk) logbuf::add("FEHLER: Speicher");
   if (!irOk) logbuf::add("FEHLER: IR");
   screen = Screen::Macros;  // direkt beim zuletzt benutzten TV-Modell starten
@@ -2232,6 +2289,7 @@ void setup() {
   M5.Power.setExtOutput(true);  // Versorgung fuer die IR-LED
   M5.Mic.end();                 // Mikrofon wird nicht gebraucht
   M5.Display.setRotation(0);    // hochkant 135 x 240 (steht es auf dem Kopf: 2 eintragen)
+  launcher::checkBootKey();     // B beim Einschalten halten -> Launcher
   app::begin();
 }
 

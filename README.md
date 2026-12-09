@@ -48,6 +48,13 @@ Das Stick-WLAN geht von selbst aus, wenn 5 min niemand verbunden ist.
   dann geht er in den Tiefschlaf.
 - WLAN ist nur an, wenn man es braucht (Browser, Update).
 
+## Mit dem Stick-Launcher
+
+Läuft der [Stick-Launcher](https://github.com/Elitepole92/stick-launcher), heißt
+*Einstellungen → Update* stattdessen **Apps (Launcher)** und führt zurück in den
+Launcher – der macht dann auch die Updates. Notfall: beim Einschalten **B gedrückt halten**.
+Ohne Launcher läuft die App wie bisher allein (Update wie unten beschrieben).
+
 ## Updates ohne Laptop
 
 1. Einmalig im Browser (siehe oben) unter **Updates** das eigene WLAN eintragen,
